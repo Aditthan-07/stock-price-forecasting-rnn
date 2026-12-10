@@ -29,6 +29,13 @@ if TORCH_AVAILABLE:
     from torch.utils.data import TensorDataset, DataLoader
 
 PORT = 8000
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+DEFAULT_CSV_PATH = os.path.join(BASE_DIR, 'data', 'sample_stock_data.csv')
+ALLOWED_CELL_TYPES = ('LSTM', 'GRU', 'RNN')
+DEFAULT_EPOCHS = 35
+MIN_EPOCHS = 1
+MAX_EPOCHS = 200
+MAX_REQUEST_BODY_BYTES = 16 * 1024
 
 HTML_PAGE = """<!DOCTYPE html>
 <html lang="en">
@@ -420,8 +427,9 @@ class TrainingManager:
     Thread-safe background training and payload cache manager for the web dashboard.
     Prevents HTTP request thread blocking during model optimization.
     """
-    def __init__(self):
+    def __init__(self, csv_path: str = DEFAULT_CSV_PATH):
         self.lock = threading.Lock()
+        self.csv_path = csv_path
         self.is_training = False
         self.status = "Idle"
         self.current_model = "LSTM"
@@ -437,9 +445,12 @@ class TrainingManager:
                 "error": self.error
             }
 
-    def train_model_sync(self, cell_type: str = "LSTM", epochs: int = 35):
-        csv_path = 'data/sample_stock_data.csv'
-        df = load_and_preprocess_data(csv_path, variant_a=True)
+    def train_model_sync(self, cell_type: str = "LSTM", epochs: int = DEFAULT_EPOCHS):
+        normalized_cell = str(cell_type).upper()
+        if normalized_cell not in ALLOWED_CELL_TYPES:
+            raise ValueError(f"Unsupported cell_type: {cell_type}")
+
+        df = load_and_preprocess_data(self.csv_path, variant_a=True)
         train_df, test_df = split_data(df, train_ratio=0.8)
         
         feature_cols = ['Open', 'High', 'Low', 'Close', 'Volume']
@@ -458,7 +469,7 @@ class TrainingManager:
         X_train, y_train = create_sliding_windows(train_features_scaled, train_target_scaled, window_size=window_size)
         X_test, y_test = create_sliding_windows(test_features_scaled, test_target_scaled, window_size=window_size)
         
-        val_size = int(len(X_train) * 0.2)
+        val_size = max(1, min(len(X_train) - 1, int(len(X_train) * 0.2)))
         if TORCH_AVAILABLE:
             X_tr, y_tr = X_train[:-val_size], y_train[:-val_size]
             X_val, y_val = X_train[-val_size:], y_train[-val_size:]
@@ -470,7 +481,7 @@ class TrainingManager:
             val_loader = (X_train[-val_size:], y_train[-val_size:])
             test_loader = (X_test, y_test)
         
-        model = build_model(input_dim=len(feature_cols), hidden_dim=64, num_layers=2, dropout=0.2, cell_type=cell_type)
+        model = build_model(input_dim=len(feature_cols), hidden_dim=64, num_layers=2, dropout=0.2, cell_type=normalized_cell)
         train_losses, val_losses = train_model(model, train_loader, val_loader, epochs=epochs, lr=0.001, patience=6)
         
         actual_prices, predicted_prices, rmse, mae, metrics = evaluate_model(
@@ -484,7 +495,7 @@ class TrainingManager:
         signal = generate_trading_signal(actual_prices[-1], predicted_prices[-1])
         
         payload = {
-            'model_type': cell_type,
+            'model_type': normalized_cell,
             'rmse': round(rmse, 4),
             'mae': round(mae, 4),
             'dates': test_dates,
@@ -503,7 +514,7 @@ class TrainingManager:
         }
         with self.lock:
             self.cached_payload = payload
-            self.current_model = cell_type
+            self.current_model = normalized_cell
         return payload
 
     def start_background_training(self, cell_type: str = "LSTM", epochs: int = 35):
@@ -536,76 +547,130 @@ class TrainingManager:
 training_manager = TrainingManager()
 
 
-class StockForecastHandler(http.server.SimpleHTTPRequestHandler):
+class StockForecastHandler(http.server.BaseHTTPRequestHandler):
+    """HTTP request handler exposing only the dashboard HTML and validated JSON API endpoints."""
+
+    def _send_json(self, status_code: int, payload: dict) -> None:
+        body = json.dumps(payload).encode('utf-8')
+        self.send_response(status_code)
+        self.send_header('Content-Type', 'application/json; charset=utf-8')
+        self.send_header('Content-Length', str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _send_html(self, status_code: int, html: str) -> None:
+        body = html.encode('utf-8')
+        self.send_response(status_code)
+        self.send_header('Content-Type', 'text/html; charset=utf-8')
+        self.send_header('Content-Length', str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    @staticmethod
+    def _parse_cell_type(raw_value) -> str:
+        cell_type = str(raw_value or 'LSTM').strip().upper()
+        if cell_type not in ALLOWED_CELL_TYPES:
+            raise ValueError(f"cell_type must be one of {', '.join(ALLOWED_CELL_TYPES)}")
+        return cell_type
+
+    @staticmethod
+    def _parse_epochs(raw_value) -> int:
+        if raw_value is None:
+            return DEFAULT_EPOCHS
+        if isinstance(raw_value, bool) or isinstance(raw_value, float):
+            raise ValueError(f"epochs must be an integer between {MIN_EPOCHS} and {MAX_EPOCHS}")
+        try:
+            epochs = int(raw_value)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"epochs must be an integer between {MIN_EPOCHS} and {MAX_EPOCHS}") from exc
+        if epochs < MIN_EPOCHS or epochs > MAX_EPOCHS:
+            raise ValueError(f"epochs must be between {MIN_EPOCHS} and {MAX_EPOCHS}")
+        return epochs
+
+    def _read_json_body(self) -> dict:
+        raw_len = self.headers.get('Content-Length', '0')
+        try:
+            content_len = int(raw_len)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("Invalid Content-Length header") from exc
+        if content_len < 0:
+            raise ValueError("Content-Length cannot be negative")
+        if content_len > MAX_REQUEST_BODY_BYTES:
+            raise OverflowError(f"Request body exceeds {MAX_REQUEST_BODY_BYTES} bytes")
+        if content_len == 0:
+            return {}
+        raw_body = self.rfile.read(content_len)
+        try:
+            parsed = json.loads(raw_body.decode('utf-8'))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise ValueError("Request body must be valid UTF-8 JSON") from exc
+        if not isinstance(parsed, dict):
+            raise ValueError("JSON body must be an object")
+        return parsed
+
     def do_GET(self):
         parsed = urllib.parse.urlparse(self.path)
         params = urllib.parse.parse_qs(parsed.query)
-        
-        if parsed.path == '/' or parsed.path == '/index.html':
-            self.send_response(200)
-            self.send_header('Content-Type', 'text/html; charset=utf-8')
-            self.end_headers()
-            self.wfile.write(HTML_PAGE.encode('utf-8'))
-            
-        elif parsed.path == '/api/status':
-            self.send_response(200)
-            self.send_header('Content-Type', 'application/json')
-            self.end_headers()
-            self.wfile.write(json.dumps(training_manager.get_status()).encode('utf-8'))
 
-        elif parsed.path == '/api/train':
-            cell_type = params.get('cell_type', ['LSTM'])[0].upper()
-            if cell_type not in ['LSTM', 'GRU', 'RNN']:
-                cell_type = 'LSTM'
-            success, msg = training_manager.start_background_training(cell_type=cell_type, epochs=35)
-            self.send_response(200)
-            self.send_header('Content-Type', 'application/json')
-            self.end_headers()
-            self.wfile.write(json.dumps({'success': success, 'message': msg}).encode('utf-8'))
+        if parsed.path in ('/', '/index.html'):
+            self._send_html(200, HTML_PAGE)
+            return
 
-        elif parsed.path == '/api/forecast':
-            cell_type = params.get('cell_type', ['LSTM'])[0].upper()
-            if cell_type not in ['LSTM', 'GRU', 'RNN']:
-                cell_type = 'LSTM'
-                
+        if parsed.path == '/api/status':
+            self._send_json(200, training_manager.get_status())
+            return
+
+        if parsed.path == '/api/train':
+            try:
+                cell_type = self._parse_cell_type(params.get('cell_type', ['LSTM'])[0])
+                epochs = self._parse_epochs(params.get('epochs', [DEFAULT_EPOCHS])[0])
+            except ValueError as exc:
+                self._send_json(400, {'success': False, 'error': str(exc)})
+                return
+            success, msg = training_manager.start_background_training(cell_type=cell_type, epochs=epochs)
+            self._send_json(200, {'success': success, 'message': msg})
+            return
+
+        if parsed.path == '/api/forecast':
+            try:
+                cell_type = self._parse_cell_type(params.get('cell_type', ['LSTM'])[0])
+            except ValueError as exc:
+                self._send_json(400, {'error': str(exc)})
+                return
+
             payload = training_manager.cached_payload
             if payload is None or payload.get('model_type') != cell_type:
                 payload = training_manager.train_model_sync(cell_type=cell_type)
-                
-            self.send_response(200)
-            self.send_header('Content-Type', 'application/json')
-            self.end_headers()
-            self.wfile.write(json.dumps(payload).encode('utf-8'))
-            
-        else:
-            super().do_GET()
+            self._send_json(200, payload)
+            return
+
+        self._send_json(404, {'error': 'Not found'})
 
     def do_POST(self):
         parsed = urllib.parse.urlparse(self.path)
-        if parsed.path == '/api/train':
-            content_len = int(self.headers.get('Content-Length', 0))
-            post_body = self.rfile.read(content_len).decode('utf-8') if content_len > 0 else "{}"
-            try:
-                data = json.loads(post_body)
-            except Exception:
-                data = {}
-            cell_type = str(data.get('cell_type', 'LSTM')).upper()
-            epochs = int(data.get('epochs', 35))
-            if cell_type not in ['LSTM', 'GRU', 'RNN']:
-                cell_type = 'LSTM'
-            success, msg = training_manager.start_background_training(cell_type=cell_type, epochs=epochs)
-            self.send_response(200)
-            self.send_header('Content-Type', 'application/json')
-            self.end_headers()
-            self.wfile.write(json.dumps({'success': success, 'message': msg}).encode('utf-8'))
-        else:
-            self.send_response(404)
-            self.end_headers()
+        if parsed.path != '/api/train':
+            self._send_json(404, {'error': 'Not found'})
+            return
+
+        try:
+            data = self._read_json_body()
+            cell_type = self._parse_cell_type(data.get('cell_type', 'LSTM'))
+            epochs = self._parse_epochs(data.get('epochs', DEFAULT_EPOCHS))
+        except OverflowError as exc:
+            self._send_json(413, {'success': False, 'error': str(exc)})
+            return
+        except ValueError as exc:
+            self._send_json(400, {'success': False, 'error': str(exc)})
+            return
+
+        success, msg = training_manager.start_background_training(cell_type=cell_type, epochs=epochs)
+        self._send_json(200, {'success': success, 'message': msg})
 
 
 def run_server(port=PORT):
-    socketserver.TCPServer.allow_reuse_address = True
-    with socketserver.TCPServer(("", port), StockForecastHandler) as httpd:
+    socketserver.ThreadingTCPServer.allow_reuse_address = True
+    socketserver.ThreadingTCPServer.daemon_threads = True
+    with socketserver.ThreadingTCPServer(("", port), StockForecastHandler) as httpd:
         print(f"[+] Stock Forecasting Web Dashboard is live at: http://localhost:{port}")
         httpd.serve_forever()
 

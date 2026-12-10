@@ -4,6 +4,7 @@
 
 ### *An End-to-End Deep Learning Time-Series Forecasting Pipeline with Strict Temporal Validation & Zero Lookahead Bias*
 
+[![CI](https://github.com/Aditthan-07/stock-price-forecasting-rnn/actions/workflows/ci.yml/badge.svg)](https://github.com/Aditthan-07/stock-price-forecasting-rnn/actions/workflows/ci.yml)
 [![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org/)
 [![PyTorch](https://img.shields.io/badge/PyTorch-2.0%2B-EE4C2C?style=for-the-badge&logo=pytorch&logoColor=white)](https://pytorch.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg?style=for-the-badge)](LICENSE)
@@ -225,7 +226,13 @@ python app.py
 ```
 Open your browser at `http://localhost:8000`.
 
-### 5. Launch Jupyter Notebook (Optional)
+### 5. Run Automated Tests
+
+```bash
+pytest -v --tb=short
+```
+
+### 6. Launch Jupyter Notebook (Optional)
 
 ```bash
 jupyter notebook stock_forecasting_rnn.ipynb
