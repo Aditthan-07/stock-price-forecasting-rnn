@@ -97,6 +97,13 @@ def create_sliding_windows(features_scaled: np.ndarray, target_scaled: np.ndarra
     Each input X[i] contains 60 consecutive past days of features.
     Target y[i] is the target value on day i (the 61st day).
     """
+    if window_size <= 0:
+        raise ValueError("window_size must be a positive integer")
+    if len(features_scaled) <= window_size or len(target_scaled) != len(features_scaled):
+        raise ValueError(
+            f"Need more samples ({len(features_scaled)}) than window_size ({window_size}) with matching target length"
+        )
+
     X_list, y_list = [], []
     for i in range(window_size, len(features_scaled)):
         X_list.append(features_scaled[i - window_size:i])
@@ -265,7 +272,7 @@ def train_model(model, train_loader, val_loader, epochs: int = 40, lr: float = 0
             
             if ep_val_loss < best_val_loss:
                 best_val_loss = ep_val_loss
-                best_weights = model.state_dict().copy()
+                best_weights = {k: v.detach().cpu().clone() for k, v in model.state_dict().items()}
                 patience_counter = 0
             else:
                 patience_counter += 1
@@ -454,7 +461,12 @@ def backtest_trading_strategy(actual_prices: np.ndarray, predicted_prices: np.nd
             'benchmark_equity_curve': [initial_capital]
         }
         
-    actual_returns = (actual[1:] - actual[:-1]) / actual[:-1]
+    actual_returns = np.divide(
+        actual[1:] - actual[:-1],
+        actual[:-1],
+        out=np.zeros(len(actual) - 1, dtype=np.float64),
+        where=actual[:-1] != 0,
+    )
     signals = (pred[1:] > actual[:-1]).astype(np.float64)
     
     position_changes = np.abs(np.diff(np.concatenate(([0.0], signals))))
