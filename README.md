@@ -232,7 +232,15 @@ Open your browser at `http://localhost:8000`.
 pytest -v --tb=short
 ```
 
-### 6. Launch Jupyter Notebook (Optional)
+### 6. CLI Options & Health Endpoint
+
+```bash
+python run_pipeline.py --cell-type GRU --epochs 30 --window 60
+```
+
+- `/api/health` returns JSON readiness diagnostics (`ok`, `engine`, `dataset_present`, `model_cached`, `current_model`), and `evaluate_model` now exposes `mape_pct`, `r2_score`, `bias`, `calmar_ratio`, and `profit_factor`.
+
+### 7. Launch Jupyter Notebook (Optional)
 
 ```bash
 jupyter notebook stock_forecasting_rnn.ipynb
