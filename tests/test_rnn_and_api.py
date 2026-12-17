@@ -11,10 +11,12 @@ import pandas as pd
 import pytest
 
 import app as web_app
+import run_pipeline
 from src.rnn_stock_model import (
     NumPyRNNPredictor,
     backtest_trading_strategy,
     build_model,
+    calculate_regression_summary,
     create_sliding_windows,
     generate_trading_signal,
     load_and_preprocess_data,
@@ -252,3 +254,23 @@ def test_http_endpoints_and_security_boundaries(test_server):
         headers={"Content-Length": str(web_app.MAX_REQUEST_BODY_BYTES + 1)},
     )
     assert code == 413
+
+
+def test_regression_summary_and_split_guards(tmp_path):
+    summary = calculate_regression_summary(
+        np.array([100.0, 200.0, 300.0]),
+        np.array([105.0, 195.0, 305.0]),
+    )
+    assert summary["mape_pct"] > 0.0
+    assert summary["r2_score"] > 0.99
+    assert summary["mean_bias"] == pytest.approx(5.0 / 3.0, rel=1e-3)
+
+    bad_df = pd.DataFrame({"Date": ["2024-01-01"], "Close": [100.0]})
+    with pytest.raises(ValueError, match="train_ratio"):
+        split_data(bad_df, train_ratio=1.5)
+    with pytest.raises(ValueError, match="at least 2 rows"):
+        split_data(bad_df, train_ratio=0.8)
+
+    bt = backtest_trading_strategy(np.array([100.0, 102.0, 101.0, 105.0]), np.array([100.0, 101.0, 100.0, 104.0]))
+    assert "calmar_ratio" in bt
+    assert "profit_factor" in bt
