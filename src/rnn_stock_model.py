@@ -605,6 +605,7 @@ def evaluate_model(model, test_loader, target_scaler, device: str = 'cpu', retur
     baseline_metrics = evaluate_baseline_persistence(actual_prices)
     backtest_metrics = backtest_trading_strategy(actual_prices, predicted_prices)
     reg_summary = calculate_regression_summary(actual_prices, predicted_prices)
+    walk_forward = walk_forward_rmse_summary(actual_prices, predicted_prices)
     
     print(f"\n--- Model Evaluation Metrics (Actual Dollar Scale) ---")
     print(f"Root Mean Squared Error (RMSE): ${rmse:.4f} (Baseline Naive: ${baseline_metrics['baseline_rmse']:.4f})")
@@ -617,6 +618,7 @@ def evaluate_model(model, test_loader, target_scaler, device: str = 'cpu', retur
         'rmse': round(rmse, 4),
         'mae': round(mae, 4),
         'summary': reg_summary,
+        'walk_forward': walk_forward,
         'directional': dir_metrics,
         'baseline': baseline_metrics,
         'backtest': backtest_metrics
@@ -690,8 +692,21 @@ def generate_trading_signal(last_price: float, predicted_price: float, threshold
     Returns:
         Structured trading signal dictionary with action, sentiment, price targets, and delta.
     """
+    if threshold_pct < 0:
+        raise ValueError("threshold_pct must be non-negative.")
     delta_dollar = float(predicted_price - last_price)
-    delta_pct = float((delta_dollar / last_price) * 100.0) if last_price > 0 else 0.0
+    if last_price <= 0:
+        return {
+            'action': "HOLD",
+            'sentiment': "NEUTRAL",
+            'badge_color': "#fbbf24",
+            'last_price': round(float(last_price), 2),
+            'target_price': round(float(predicted_price), 2),
+            'delta_dollar': round(delta_dollar, 2),
+            'delta_pct': 0.0,
+            'summary': "Non-positive reference price; defaulting safely to HOLD.",
+        }
+    delta_pct = float((delta_dollar / last_price) * 100.0)
     
     if delta_pct >= threshold_pct:
         action = "BUY"
