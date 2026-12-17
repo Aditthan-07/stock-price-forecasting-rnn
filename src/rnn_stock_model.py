@@ -480,6 +480,8 @@ def backtest_trading_strategy(actual_prices: np.ndarray, predicted_prices: np.nd
             'strategy_return_pct': 0.0,
             'buy_and_hold_return_pct': 0.0,
             'sharpe_ratio': 0.0,
+            'calmar_ratio': 0.0,
+            'profit_factor': 0.0,
             'max_drawdown_pct': 0.0,
             'win_rate_pct': 0.0,
             'total_trades': 0,
@@ -521,11 +523,18 @@ def backtest_trading_strategy(actual_prices: np.ndarray, predicted_prices: np.nd
         win_rate = float((np.sum(strategy_daily_returns[active_days] > 0) / np.sum(active_days)) * 100.0)
     else:
         win_rate = 0.0
-        
+
+    gross_gains = float(np.sum(strategy_daily_returns[strategy_daily_returns > 0]))
+    gross_losses = float(np.abs(np.sum(strategy_daily_returns[strategy_daily_returns < 0])))
+    profit_factor = round(gross_gains / gross_losses, 2) if gross_losses > 1e-9 else (round(gross_gains, 2) if gross_gains > 0 else 0.0)
+    calmar_ratio = round(total_strat_return / abs(max_drawdown), 2) if abs(max_drawdown) > 1e-6 else 0.0
+
     return {
         'strategy_return_pct': round(total_strat_return, 2),
         'buy_and_hold_return_pct': round(total_bh_return, 2),
         'sharpe_ratio': round(sharpe, 2),
+        'calmar_ratio': calmar_ratio,
+        'profit_factor': profit_factor,
         'max_drawdown_pct': round(max_drawdown, 2),
         'win_rate_pct': round(win_rate, 2),
         'total_trades': int(np.sum(position_changes > 0)),
