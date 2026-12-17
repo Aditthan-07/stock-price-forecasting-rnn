@@ -22,7 +22,7 @@ if TORCH_AVAILABLE:
     from torch.utils.data import TensorDataset, DataLoader
 
 
-def main():
+def main(epochs: int = 40, window_size: int = 60, cell_type: str = 'LSTM', variant_a: bool = True):
     print("=" * 65)
     print("   STOCK PRICE FORECASTING USING RNN / LSTM (VARIANT A)")
     print(f"   Engine: {'PyTorch (' + torch.__version__ + ')' if TORCH_AVAILABLE else 'Vectorized RNN with Adam'}")
@@ -34,9 +34,9 @@ def main():
         print("CSV dataset not found. Generating sample stock dataset...")
         generate_stock_data(csv_path, num_days=1000)
     
-    # 2. Data Loading & Preprocessing (Variant A: first 50% of dates)
-    print("\n1. Loading and preprocessing CSV dataset (Variant A)...")
-    df = load_and_preprocess_data(csv_path, variant_a=True)
+    # 2. Data Loading & Preprocessing
+    print("\n1. Loading and preprocessing CSV dataset...")
+    df = load_and_preprocess_data(csv_path, variant_a=variant_a)
     print(f"Total rows in Variant A dataset: {len(df)}")
     print(f"Date range: {df['Date'].min().strftime('%Y-%m-%d')} to {df['Date'].max().strftime('%Y-%m-%d')}")
     
@@ -59,9 +59,8 @@ def main():
         target_scaler
     ) = scale_features(train_df, test_df, feature_cols=feature_cols, target_col=target_col)
     
-    # 5. Sliding Windows (60 past days)
-    print("\n4. Constructing 60-day sliding windows...")
-    window_size = 60
+    # 5. Sliding Windows
+    print(f"\n4. Constructing {window_size}-day sliding windows...")
     X_train, y_train = create_sliding_windows(train_features_scaled, train_target_scaled, window_size=window_size)
     X_test, y_test = create_sliding_windows(test_features_scaled, test_target_scaled, window_size=window_size)
     
@@ -92,7 +91,7 @@ def main():
         hidden_dim=64,
         num_layers=2,
         dropout=0.2,
-        cell_type='LSTM'
+        cell_type=cell_type
     )
     
     # 7. Model Training with Early Stopping
@@ -101,7 +100,7 @@ def main():
         model=model,
         train_loader=train_loader,
         val_loader=val_loader,
-        epochs=40,
+        epochs=epochs,
         lr=0.001,
         patience=8,
         device='cpu'
@@ -136,5 +135,17 @@ def main():
     return actual_prices, predicted_prices, rmse, mae, metrics
 
 
+def parse_cli_args(argv=None):
+    import argparse
+
+    parser = argparse.ArgumentParser(description="Run end-to-end RNN/LSTM stock forecasting pipeline.")
+    parser.add_argument("--epochs", type=int, default=40, help="Maximum training epochs (default: 40)")
+    parser.add_argument("--window", type=int, default=60, help="Sliding lookback window size (default: 60)")
+    parser.add_argument("--cell-type", choices=("LSTM", "GRU", "RNN"), default="LSTM", help="Recurrent cell type")
+    parser.add_argument("--full", action="store_true", help="Use full dataset instead of Variant A chronological half")
+    return parser.parse_args(argv)
+
+
 if __name__ == '__main__':
-    main()
+    args = parse_cli_args()
+    main(epochs=args.epochs, window_size=args.window, cell_type=args.cell_type, variant_a=not args.full)
