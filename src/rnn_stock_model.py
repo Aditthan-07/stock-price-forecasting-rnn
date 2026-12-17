@@ -443,6 +443,26 @@ def evaluate_baseline_persistence(actual_prices: np.ndarray) -> dict:
     }
 
 
+def calculate_regression_summary(actual_prices: np.ndarray, predicted_prices: np.ndarray) -> dict:
+    """Compute scale-aware regression diagnostics (MAPE%, R2 score, and mean residual bias)."""
+    actual = np.asarray(actual_prices, dtype=np.float64).flatten()
+    pred = np.asarray(predicted_prices, dtype=np.float64).flatten()
+    if len(actual) == 0 or len(actual) != len(pred):
+        return {'mape_pct': 0.0, 'r2_score': 0.0, 'mean_bias': 0.0}
+
+    non_zero = np.abs(actual) > 1e-8
+    mape = float(np.mean(np.abs((actual[non_zero] - pred[non_zero]) / actual[non_zero])) * 100.0) if np.any(non_zero) else 0.0
+    ss_res = float(np.sum((actual - pred) ** 2))
+    ss_tot = float(np.sum((actual - np.mean(actual)) ** 2))
+    r2 = float(1.0 - (ss_res / ss_tot)) if ss_tot > 1e-12 else 0.0
+    mean_bias = float(np.mean(pred - actual))
+    return {
+        'mape_pct': round(mape, 3),
+        'r2_score': round(r2, 4),
+        'mean_bias': round(mean_bias, 4),
+    }
+
+
 def backtest_trading_strategy(actual_prices: np.ndarray, predicted_prices: np.ndarray, initial_capital: float = 10000.0, transaction_cost: float = 0.0005) -> dict:
     """
     Simulate an algorithmic trading strategy based on model predictions vs benchmark Buy & Hold.
@@ -545,6 +565,7 @@ def evaluate_model(model, test_loader, target_scaler, device: str = 'cpu', retur
     dir_metrics = calculate_directional_accuracy(actual_prices, predicted_prices)
     baseline_metrics = evaluate_baseline_persistence(actual_prices)
     backtest_metrics = backtest_trading_strategy(actual_prices, predicted_prices)
+    reg_summary = calculate_regression_summary(actual_prices, predicted_prices)
     
     print(f"\n--- Model Evaluation Metrics (Actual Dollar Scale) ---")
     print(f"Root Mean Squared Error (RMSE): ${rmse:.4f} (Baseline Naive: ${baseline_metrics['baseline_rmse']:.4f})")
@@ -556,6 +577,7 @@ def evaluate_model(model, test_loader, target_scaler, device: str = 'cpu', retur
     metrics = {
         'rmse': round(rmse, 4),
         'mae': round(mae, 4),
+        'summary': reg_summary,
         'directional': dir_metrics,
         'baseline': baseline_metrics,
         'backtest': backtest_metrics
