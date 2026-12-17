@@ -620,6 +620,19 @@ class StockForecastHandler(http.server.BaseHTTPRequestHandler):
             self._send_json(200, training_manager.get_status())
             return
 
+        if parsed.path == '/api/health':
+            self._send_json(
+                200,
+                {
+                    'ok': True,
+                    'engine': 'PyTorch' if TORCH_AVAILABLE else 'NumPy',
+                    'dataset_present': os.path.exists(DEFAULT_CSV_PATH),
+                    'model_cached': training_manager.cached_payload is not None,
+                    'current_model': training_manager.current_model,
+                },
+            )
+            return
+
         if parsed.path == '/api/train':
             try:
                 cell_type = self._parse_cell_type(params.get('cell_type', ['LSTM'])[0])
