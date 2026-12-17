@@ -274,3 +274,18 @@ def test_regression_summary_and_split_guards(tmp_path):
     bt = backtest_trading_strategy(np.array([100.0, 102.0, 101.0, 105.0]), np.array([100.0, 101.0, 100.0, 104.0]))
     assert "calmar_ratio" in bt
     assert "profit_factor" in bt
+
+
+def test_health_endpoint_and_cli_parser(test_server):
+    code, raw = _request(test_server, "GET", "/api/health")
+    assert code == 200
+    health = json.loads(raw)
+    assert health["ok"] is True
+    assert health["engine"] in ("PyTorch", "NumPy")
+    assert health["model_cached"] is True
+
+    parsed = run_pipeline.parse_cli_args(["--epochs", "15", "--window", "30", "--cell-type", "GRU", "--full"])
+    assert parsed.epochs == 15
+    assert parsed.window == 30
+    assert parsed.cell_type == "GRU"
+    assert parsed.full is True
