@@ -23,6 +23,7 @@ from src.rnn_stock_model import (
     scale_features,
     split_data,
     train_model,
+    walk_forward_rmse_summary,
 )
 
 
@@ -289,3 +290,23 @@ def test_health_endpoint_and_cli_parser(test_server):
     assert parsed.window == 30
     assert parsed.cell_type == "GRU"
     assert parsed.full is True
+
+
+def test_walk_forward_summary_and_signal_guards():
+    actual = np.array([100.0, 102.0, 104.0, 106.0, 108.0, 110.0])
+    predicted = np.array([101.0, 101.5, 104.5, 105.0, 109.0, 109.5])
+    windows = walk_forward_rmse_summary(actual, predicted, horizon_splits=3)
+    assert len(windows) == 3
+    assert sum(w["samples"] for w in windows) == 6
+    assert all(w["rmse"] >= 0.0 and w["mae"] >= 0.0 for w in windows)
+
+    assert walk_forward_rmse_summary(np.array([]), np.array([])) == []
+    with pytest.raises(ValueError, match="horizon_splits"):
+        walk_forward_rmse_summary(actual, predicted, horizon_splits=0)
+
+    safe_hold = generate_trading_signal(0.0, 105.0)
+    assert safe_hold["action"] == "HOLD"
+    assert safe_hold["delta_pct"] == 0.0
+
+    with pytest.raises(ValueError, match="threshold_pct"):
+        generate_trading_signal(100.0, 102.0, threshold_pct=-0.5)
