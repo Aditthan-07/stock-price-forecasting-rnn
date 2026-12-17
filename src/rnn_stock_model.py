@@ -45,13 +45,15 @@ def load_and_preprocess_data(csv_path: str, variant_a: bool = True) -> pd.DataFr
             raise ValueError(f"Missing required column '{col}' in CSV dataset.")
             
     df['Date'] = pd.to_datetime(df['Date'])
-    df = df.sort_values('Date').reset_index(drop=True)
-    
+    df = df.dropna(subset=required_cols).sort_values('Date').reset_index(drop=True)
+    if df.empty:
+        raise ValueError("Dataset CSV contains no valid rows after dropping missing values.")
+
     if variant_a:
         # Keep only the first 50% of the date range chronologically (Variant A)
         half_idx = len(df) // 2
         df = df.iloc[:half_idx].copy().reset_index(drop=True)
-        
+
     return df
 
 
@@ -59,7 +61,11 @@ def split_data(df: pd.DataFrame, train_ratio: float = 0.8):
     """
     Perform a chronological train/test split (e.g. 80/20) preserving time order (no shuffling).
     """
-    train_size = int(len(df) * train_ratio)
+    if not 0.0 < train_ratio < 1.0:
+        raise ValueError(f"train_ratio must be strictly between 0 and 1, got {train_ratio}")
+    if len(df) < 2:
+        raise ValueError("Need at least 2 rows to perform chronological train/test split")
+    train_size = max(1, min(len(df) - 1, int(len(df) * train_ratio)))
     train_df = df.iloc[:train_size].copy().reset_index(drop=True)
     test_df = df.iloc[train_size:].copy().reset_index(drop=True)
     return train_df, test_df
