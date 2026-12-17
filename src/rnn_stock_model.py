@@ -463,6 +463,36 @@ def calculate_regression_summary(actual_prices: np.ndarray, predicted_prices: np
     }
 
 
+def walk_forward_rmse_summary(
+    actual_prices: np.ndarray,
+    predicted_prices: np.ndarray,
+    horizon_splits: int = 3,
+) -> list:
+    """Break forecast errors into sequential time buckets to inspect regime stability."""
+    if horizon_splits < 1:
+        raise ValueError("horizon_splits must be at least 1.")
+    actual = np.asarray(actual_prices, dtype=np.float64).flatten()
+    pred = np.asarray(predicted_prices, dtype=np.float64).flatten()
+    if len(actual) == 0 or len(actual) != len(pred):
+        return []
+
+    n_splits = min(horizon_splits, len(actual))
+    actual_chunks = np.array_split(actual, n_splits)
+    pred_chunks = np.array_split(pred, n_splits)
+
+    windows = []
+    for idx, (a_slice, p_slice) in enumerate(zip(actual_chunks, pred_chunks), start=1):
+        windows.append(
+            {
+                'window': idx,
+                'samples': int(len(a_slice)),
+                'rmse': round(float(root_mean_squared_error(a_slice, p_slice)), 4),
+                'mae': round(float(mean_absolute_error(a_slice, p_slice)), 4),
+            }
+        )
+    return windows
+
+
 def backtest_trading_strategy(actual_prices: np.ndarray, predicted_prices: np.ndarray, initial_capital: float = 10000.0, transaction_cost: float = 0.0005) -> dict:
     """
     Simulate an algorithmic trading strategy based on model predictions vs benchmark Buy & Hold.
