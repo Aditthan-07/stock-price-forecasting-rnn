@@ -42,7 +42,7 @@ flowchart LR
 - 🛡️ **Zero Data Leakage Architecture**: Normalization parameters (`MinMaxScaler`) are computed strictly from the training partition (`train_df`) and applied forward to test and validation splits—eliminating future distribution leakage.
 - ⏱️ **60-Day Multi-Variate Sliding Windows**: Sequences of 60 consecutive trading sessions spanning 5 features (Open, High, Low, Close, Volume: $X_t \in \mathbb{R}^{60 \times 5}$) map to the 61st day's closing price ($y_{t+1} \in \mathbb{R}$).
 - 🔀 **Multi-Architecture Support**: Configurable **LSTM**, **GRU**, and **SimpleRNN** cells with native **PyTorch** execution and automatic high-performance vectorized NumPy fallback.
-- 🎯 **Directional Hit Rate & Naive Baseline**: Computes whether predicted price directions (Up/Down) beat the standard **Naive Persistence Baseline** ($P_{t+1} = P_t$).
+- 🎯 **Directional Hit Rate, Walk-Forward & Naive Baseline**: Computes whether predicted price directions (Up/Down) beat the standard **Naive Persistence Baseline** ($P_{t+1} = P_t$), alongside `calculate_regression_summary` (`MAPE%`, `R²`, residual bias) and sequential `walk_forward_rmse_summary` windows.
 - 💹 **Algorithmic Trading Backtester**: Simulates portfolio equity ($10,000 basis), trade execution fees, win rate, Sharpe ratio, and maximum drawdown compared to Buy & Hold.
 - 🚦 **Actionable Next-Day Signals**: Real-time signal generator computing recommendation badges (BUY, SELL, HOLD), price targets, and expected delta %.
 - 📊 **Asynchronous Interactive Dashboard**: Non-blocking web dashboard (`localhost:8000`) with dynamic Chart.js plots (Price, Equity Curve, Loss Curves), model switcher, and live background retraining.
